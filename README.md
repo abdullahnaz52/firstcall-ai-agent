@@ -219,17 +219,3 @@ streamlit run frontend/app.py
 ```
 
 ---
-
-## Interview Talking Points
-
-1. **Why not LangGraph/AutoGPT?** Procurement needs determinism. A technician ordering a wrong part costs real money. Every decision in this pipeline is auditable and testable.
-
-2. **How does the vendor abstraction layer work?** Each vendor implements `VendorAdapter.search()`. Adding a new vendor is a single file — no changes to the orchestrator.
-
-3. **What happens when Groq is down?** Normalization falls back to raw input. Interchangeability defaults to `false`. The system returns partial results with a warning, never an unhandled exception.
-
-4. **How is confidence scored?** It's a tiered deterministic ruleset — exact part number match scores highest, manufacturer match is mid-tier, AI-inferred compatible parts are lower. AI can raise a score but can't override a deterministic exact match.
-
-5. **Why threads instead of async?** The vendor calls are I/O-bound HTTP requests. `ThreadPoolExecutor` gives concurrency without the complexity of async/await, and Streamlit's execution model plays nicer with sync code.
-
-6. **What would you do next?** Swap scraping for official vendor APIs to eliminate fragility. Add a SQLite cross-reference table for known equivalent parts. Cache results with a 1-hour TTL. And introduce n8n as an orchestration layer — I deliberately kept it out of this submission to stay focused on the core problem, but in a real deployment it's exactly the right tool for alerts, scheduled monitoring, approval routing, and ERP integrations. The `/lookup` endpoint is already a clean API contract that n8n can consume without any changes to the Python codebase.
