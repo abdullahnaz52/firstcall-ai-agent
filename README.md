@@ -18,7 +18,7 @@ HVAC procurement is fragmented across dozens of vendors, with inconsistent part 
 User Input (part number + optional manufacturer)
          │
          ▼
-   Normalize part number          ← AI-assisted (Groq Llama)
+   Normalize part number          ← AI-assisted (Groq Llama )
          │
          ▼
    Fan out to vendors             ← Concurrent threads
@@ -219,3 +219,56 @@ streamlit run frontend/app.py
 ```
 
 ---
+Test Case Examples 
+Part 1 — Clean Exact Tests (no spaces, correct format)
+#	Part Number	Manufacturer
+1	HH18HA499	Carrier
+2	DP3075C5015	Honeywell
+3	DP2030A1004	Honeywell
+4	HK06WC079	Carrier
+5	CES0130074-01	Carrier
+6	47-102685-03	Rheem
+7	B1370738	Goodman
+8	024-25103-000	York
+9	LH33WP003A	Carrier
+10	50A55-743	White-Rodgers
+
+Part 2 — AI Normalization Tests (messy input, tests AI cleaning)
+#	Part Number	Manufacturer	What AI Should Fix
+11	hh18ha499	carrier	Uppercase both
+12	HH 18 HA 499	Carrier	Remove spaces
+13	HH-18-HA-499	Carrier	Remove extra dashes
+14	Carrier HH18HA499	(leave blank)	Split brand from part number
+15	hk0 6wc 079	carrier	Uppercase + remove spaces
+16	dp 3075 c5015	honeywell	Uppercase + remove spaces
+17	ces0130074/01	Carrier	Fix slash to dash
+18	47 102685 03	rheem	Uppercase + remove spaces
+19	b 1370738	goodman	Uppercase + remove space
+20	50a55 743	white-rodgers	Uppercase + remove space
+
+Part 3 — Interchangeability Tests (should trigger AI compatible replacement analysis)
+#	Part Number	Manufacturer	What to Look For
+21	024-25103-000	York	HSI-101 universal igniter — AI explains compatibility
+22	DP3075C5015	Honeywell	AMP-2P3075-208 aftermarket — AI explains same specs
+23	HH18HA499	Carrier	PS-HH18HA499-AF aftermarket — AI explains R-410A match
+24	47-102685-03	Rheem	ICM2807 replacement — AI explains IFC board compatibility
+25	B1370738	Goodman	PCBBF132S aftermarket — AI explains circuit board match
+
+Part 4 — Out of Stock Tests (tests graceful degradation)
+#	Part Number	Manufacturer	Who is Out of Stock
+26	LH33WP003A	Carrier	SupplyHouse OOS — Ferguson should win best price
+27	47-102685-03	Rheem	Grainger OOS — SupplyHouse should win
+28	CES0130074-01	Carrier	Ferguson OOS — SupplyHouse should win
+
+Part 5 — No Manufacturer Tests (tests AI inferring manufacturer)
+#	Part Number	Manufacturer	What Should Happen
+29	HH18HA499	(leave blank)	AI infers Carrier from part number
+30	B1370738	(leave blank)	AI infers Goodman/Amana
+31	50A55-743	(leave blank)	AI infers White-Rodgers
+32	47-102685-03	(leave blank)	AI infers Rheem/Ruud
+
+Part 6 — Edge Cases (tests error handling)
+#	Part Number	Manufacturer	What Should Happen
+33	INVALIDPART123	(leave blank)	No results — warning message shown
+34	HH18HA499 	Carrier	Strips whitespace — still finds results
+35	HH18HA499	Wrong Brand	Still finds part — manufacturer mismatch noted
