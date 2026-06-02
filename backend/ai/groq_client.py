@@ -1,21 +1,27 @@
 import os
 import json
-from groq import Groq
+from pathlib import Path
 from dotenv import load_dotenv
+from groq import Groq
 
-load_dotenv()
+# Force load .env from project root — works in VS Code, CMD, PowerShell, anywhere
+_root = Path(__file__).resolve().parent.parent.parent
+load_dotenv(dotenv_path=_root / ".env", override=True)
 
-_client = Groq(api_key=os.environ.get("GROQ_API_KEY", ""))
-MODEL = "llama3-8b-8192"
+_API_KEY = os.environ.get("GROQ_API_KEY", "").strip()
+_client = Groq(api_key=_API_KEY) if _API_KEY else None
+MODEL = "llama-3.1-8b-instant"
 
 
 def normalize_part_number(raw: str, manufacturer: str | None) -> dict:
-    """
-    Normalize a part number using AI.
-    Returns: {"normalized": str, "manufacturer": str | None, "notes": str}
-    Falls back to raw input if AI call fails.
-    """
-    prompt = f"""You are a procurement assistant for HVAC equipment.
+    if not _client:
+        return {
+            "normalized": raw.strip().upper(),
+            "manufacturer": manufacturer,
+            "notes": "AI normalization unavailable; used raw input",
+        }
+    try:
+        prompt = f"""You are a procurement assistant for HVAC equipment.
 Normalize this part number for database lookup. Strip extra spaces, fix casing, expand known abbreviations.
 
 Input part number: "{raw}"
@@ -24,7 +30,6 @@ Manufacturer hint: "{manufacturer or 'unknown'}"
 Return ONLY valid JSON with no markdown fences, no explanation, no extra text:
 {{"normalized": "<cleaned part number>", "manufacturer": "<inferred manufacturer or null>", "notes": "<one brief sentence explaining what was changed>"}}"""
 
-    try:
         resp = _client.chat.completions.create(
             model=MODEL,
             messages=[{"role": "user", "content": prompt}],
@@ -32,12 +37,13 @@ Return ONLY valid JSON with no markdown fences, no explanation, no extra text:
             max_tokens=150,
         )
         text = resp.choices[0].message.content.strip()
+        text = text.replace("```json", "").replace("```", "").strip()
         return json.loads(text)
-    except Exception:
+    except Exception as e:
         return {
             "normalized": raw.strip().upper(),
             "manufacturer": manufacturer,
-            "notes": "AI normalization unavailable; used raw input",
+            "notes": f"AI normalization failed: {str(e)[:80]}",
         }
 
 
@@ -48,12 +54,14 @@ def analyze_interchangeability(
     candidate_vendor: str,
     candidate_desc: str,
 ) -> dict:
-    """
-    Determine if a candidate part is interchangeable with the target.
-    Returns: {"interchangeable": bool, "confidence": float, "reason": str}
-    Defaults to non-interchangeable on failure.
-    """
-    prompt = f"""You are a senior HVAC parts specialist. Determine whether these two parts are interchangeable.
+    if not _client:
+        return {
+            "interchangeable": False,
+            "confidence": 0.0,
+            "reason": "AI interchangeability analysis unavailable",
+        }
+    try:
+        prompt = f"""You are a senior HVAC parts specialist. Determine whether these two parts are interchangeable.
 
 Target part:    {target_pn}  (manufacturer: {target_mfr or 'unknown'})
 Candidate part: {candidate_pn} from {candidate_vendor}
@@ -63,9 +71,8 @@ Consider: electrical specifications, physical form factor, functional equivalenc
 Be conservative — only mark interchangeable if you are reasonably confident.
 
 Return ONLY valid JSON with no markdown fences, no explanation, no extra text:
-{{"interchangeable": true_or_false, "confidence": 0.0_to_1.0, "reason": "<one sentence explanation>"}}"""
+{{"interchangeable": true, "confidence": 0.85, "reason": "one sentence explanation"}}"""
 
-    try:
         resp = _client.chat.completions.create(
             model=MODEL,
             messages=[{"role": "user", "content": prompt}],
@@ -73,13 +80,13 @@ Return ONLY valid JSON with no markdown fences, no explanation, no extra text:
             max_tokens=200,
         )
         text = resp.choices[0].message.content.strip()
+        text = text.replace("```json", "").replace("```", "").strip()
         result = json.loads(text)
-        # Clamp confidence to valid range
         result["confidence"] = max(0.0, min(1.0, float(result.get("confidence", 0.0))))
         return result
-    except Exception:
+    except Exception as e:
         return {
             "interchangeable": False,
             "confidence": 0.0,
-            "reason": "AI interchangeability analysis unavailable",
+            "reason": f"AI analysis failed: {str(e)[:80]}",
         }
